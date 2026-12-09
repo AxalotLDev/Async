@@ -3,8 +3,10 @@ package com.axalotl.async.common.commands;
 import com.axalotl.async.common.config.AsyncConfig;
 import com.axalotl.async.common.platform.PlatformPermission;
 import com.axalotl.async.common.platform.PlatformUtils;
-import com.mojang.brigadier.arguments.BoolArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.BooleanArgument;
+import net.minecraft.commands.arguments.StringArgument;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.ChatFormatting;
@@ -15,7 +17,9 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
+import net.minecraft.commands.suggestions.ServerOnlyCustomSuggestion;
 
+import java.util.function.Consumer;
 import java.util.Set;
 
 import static com.axalotl.async.common.commands.AsyncCommand.prefix;
@@ -81,22 +85,19 @@ public class ConfigCommand {
     private static LiteralArgumentBuilder<CommandSourceStack> buildAddEntityCommand() {
         return literal("add")
                 .then(Commands.argument("entity", IdentifierArgument.id())
-                        .suggests((_, builder) -> {
-                            BuiltInRegistries.ENTITY_TYPE.keySet().forEach(
-                                    id -> builder.suggest(id.toString())
-                            );
+                        .suggests(suggest(builder -> {
+                            BuiltInRegistries.ENTITY_TYPE.keySet().forEach(id -> builder.suggest(id.toString()));
                             BuiltInRegistries.ENTITY_TYPE.keySet().stream()
                                     .map(Identifier::getNamespace)
                                     .distinct()
                                     .forEach(ns -> builder.suggest(ns + ":*"));
-                            return builder.buildFuture();
-                        })
+                        }))
                         .executes(ctx -> {
                             addEntity(ctx);
                             return 1;
                         })
                 )
-                .then(Commands.argument("namespace", StringArgumentType.greedyString())
+                .then(Commands.argument("namespace", StringArgument.greedyString())
                         .executes(ConfigCommand::addNamespace)
                 );
     }
@@ -104,16 +105,13 @@ public class ConfigCommand {
     private static LiteralArgumentBuilder<CommandSourceStack> buildRemoveEntityCommand() {
         return literal("remove")
                 .then(Commands.argument("entity", IdentifierArgument.id())
-                        .suggests((_, builder) -> {
-                            AsyncConfig.synchronizedEntities.forEach(builder::suggest);
-                            return builder.buildFuture();
-                        })
+                        .suggests(suggest(builder -> AsyncConfig.synchronizedEntities.forEach(builder::suggest)))
                         .executes(ctx -> {
                             removeEntity(ctx);
                             return 1;
                         })
                 )
-                .then(Commands.argument("namespace", StringArgumentType.greedyString())
+                .then(Commands.argument("namespace", StringArgument.greedyString())
                         .executes(ctx -> {
                             removeNamespace(ctx);
                             return 1;
@@ -128,25 +126,23 @@ public class ConfigCommand {
                     return 1;
                 })
                 .then(literal("add")
-                        .then(Commands.argument("mod", StringArgumentType.greedyString())
-                                .suggests((_, builder) -> {
+                        .then(Commands.argument("mod", StringArgument.greedyString())
+                                .suggests(suggest(builder -> {
                                     builder.suggest(AsyncConfig.ANY_MOD);
                                     PlatformUtils.getModIds().forEach(builder::suggest);
-                                    return builder.buildFuture();
-                                })
+                                }))
                                 .executes(ConfigCommand::addAsyncMod)))
                 .then(literal("remove")
-                        .then(Commands.argument("mod", StringArgumentType.greedyString())
-                                .suggests((_, builder) -> {
+                        .then(Commands.argument("mod", StringArgument.greedyString())
+                                .suggests(suggest(builder -> {
                                     builder.suggest(AsyncConfig.ANY_MOD);
                                     AsyncConfig.asyncMods.forEach(builder::suggest);
-                                    return builder.buildFuture();
-                                })
+                                }))
                                 .executes(ConfigCommand::removeAsyncMod)));
     }
 
     private static int addAsyncMod(CommandContext<CommandSourceStack> ctx) {
-        String modId = StringArgumentType.getString(ctx, "mod");
+        String modId = StringArgument.getString(ctx, "mod");
 
         if (AsyncConfig.asyncMods.contains(modId)) {
             sendErrorMessage(ctx, "Error mod ", modId, " is already processed in parallel.");
@@ -174,7 +170,7 @@ public class ConfigCommand {
     }
 
     private static int removeAsyncMod(CommandContext<CommandSourceStack> ctx) {
-        String modId = StringArgumentType.getString(ctx, "mod");
+        String modId = StringArgument.getString(ctx, "mod");
 
         if (AsyncConfig.ANY_MOD.equals(modId)) {
             if (AsyncConfig.asyncMods.isEmpty()) {
@@ -231,9 +227,9 @@ public class ConfigCommand {
                             false);
                     return 1;
                 })
-                .then(Commands.argument("value", BoolArgumentType.bool())
+                .then(Commands.argument("value", BooleanArgument.bool())
                         .executes(ctx -> {
-                            boolean value = BoolArgumentType.getBool(ctx, "value");
+                            boolean value = BooleanArgument.getBool(ctx, "value");
                             AsyncConfig.enableAsyncSpawn = value;
                             PlatformUtils.saveConfig();
 
@@ -253,9 +249,9 @@ public class ConfigCommand {
                             false);
                     return 1;
                 })
-                .then(Commands.argument("value", BoolArgumentType.bool())
+                .then(Commands.argument("value", BooleanArgument.bool())
                         .executes(ctx -> {
-                            boolean value = BoolArgumentType.getBool(ctx, "value");
+                            boolean value = BooleanArgument.getBool(ctx, "value");
                             AsyncConfig.enableAsyncRandomTicks = value;
                             PlatformUtils.saveConfig();
 
@@ -307,7 +303,7 @@ public class ConfigCommand {
     }
 
     private static int addNamespace(CommandContext<CommandSourceStack> ctx) {
-        String namespace = StringArgumentType.getString(ctx, "namespace");
+        String namespace = StringArgument.getString(ctx, "namespace");
 
         if (AsyncConfig.matchesExistingNamespaceWildcard(namespace)) {
             AsyncConfig.syncEntity(namespace);
@@ -333,7 +329,7 @@ public class ConfigCommand {
     }
 
     private static void removeNamespace(CommandContext<CommandSourceStack> ctx) {
-        String namespace = StringArgumentType.getString(ctx, "namespace");
+        String namespace = StringArgument.getString(ctx, "namespace");
 
         if (!AsyncConfig.synchronizedEntities.contains(namespace)) {
             sendErrorMessage(ctx, "Error namespace ", namespace, " is not in the synchronized list.");
@@ -369,5 +365,12 @@ public class ConfigCommand {
                 .append(Component.literal(error).withStyle(style -> style.withColor(ChatFormatting.RED)))
                 .append(Component.literal(suffix).withStyle(style -> style.withColor(ChatFormatting.RED)));
         ctx.getSource().sendFailure(message);
+    }
+
+    private static SuggestionProvider<CommandSourceStack> suggest(Consumer<SuggestionsBuilder> filler) {
+        return ((ServerOnlyCustomSuggestion) (_, _, builder) -> {
+            filler.accept(builder);
+            return builder.buildFuture();
+        }).toBrigadier();
     }
 }

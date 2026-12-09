@@ -67,6 +67,7 @@
     "lithium.LithiumSectionedBlockChangeTrackerMixin",
     "lithium.LithiumServerLevel",
     "lithium.ReferenceMaskedListMixin",
+    "platform.CommandSourceStackMixin",
     "server.ChunkMapMixin",
     "server.ChunkMapTrackedEntityMixin",
     "server.MinecraftServerMixin",
